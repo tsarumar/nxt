@@ -1,7 +1,7 @@
 // Report 2 part 2 - Color sensor
 // Part A  SPEED:  time for 100 readings in color mode and in light mode.
 // Part B  COLORS: hold the sensor (about 1 cm high) over each colour shown,
-//                 ENTER -> colour number + raw red/green/blue values saved.
+//                 ENTER -> ReadSensorColorEx: colour number + R, G, B saved.
 // Part C  INTENSITY: over WHITE and BLACK paper, light value (0-100) with
 //                 red, green, blue lamp and with lamp off (= ambient light).
 // Part D  HEIGHT: light value over white at different heights.
@@ -40,7 +40,8 @@ string txt;
 task main()
 {
   int i, k, x;
-  unsigned int raw[];
+  unsigned int raw[], norm[];
+  int rgb[];
   long tStart, ms1, ms2;
 
   DeleteFile("color.txt");
@@ -66,19 +67,21 @@ task main()
 
   // ---- B: colours ----
   SetSensorColorFull(COLOR);
-  WriteLnString(fh, "COLORS: paper;detected(1blk 2blu 3grn 4yel 5red 6wht);rawR;rawG;rawB", cnt);
+  WriteLnString(fh, "COLORS: paper;detected(1blk 2blu 3grn 4yel 5red 6wht);R;G;B", cnt);
   for (i = 0; i < 6; i++) {
     Prompt("Put sensor over", names[i]);
     for (k = 0; k < 3; k++) {             // 3 readings each
-      ReadSensorColorRaw(COLOR, raw);
-      x = Sensor(COLOR);
-      txt = names[i] + ";" + NumToStr(x) + ";" + NumToStr(raw[0]) + ";" + NumToStr(raw[1]) + ";" + NumToStr(raw[2]);
+      ReadSensorColorEx(COLOR, x, raw, norm, rgb);   // one call: colour number + R,G,B
+      txt = names[i] + ";" + NumToStr(x) + ";" + NumToStr(rgb[0]) + ";" + NumToStr(rgb[1]) + ";" + NumToStr(rgb[2]);
       WriteLnString(fh, txt, cnt);
       Wait(200);
     }
     ClearScreen();
     TextOut(0, LCD_LINE2, "Detected:");
     NumOut(60, LCD_LINE2, x);
+    TextOut(0, LCD_LINE4, "R:"); NumOut(15, LCD_LINE4, rgb[0]);
+    TextOut(0, LCD_LINE5, "G:"); NumOut(15, LCD_LINE5, rgb[1]);
+    TextOut(0, LCD_LINE6, "B:"); NumOut(15, LCD_LINE6, rgb[2]);
     PlayTone(660, 100);
     Wait(1000);
   }
