@@ -1,82 +1,76 @@
 // Project 3 - Obstacle Avoidance
-// Robot drives N cm straight (N set with the LEFT/RIGHT buttons).
-// If an obstacle is in front:
-//   1. turn left, move sideways step by step; after each step turn right
-//      and look - when the way forward is free, the robot is past the side
-//   2. drive forward next to the obstacle; after each step turn right and
-//      look - when nothing is there anymore, the robot is past the obstacle
-//   3. go back sideways the same distance -> robot is on the line again
-// Only forward moves count towards N, so the robot ends N cm from the start.
+// Drive N cm straight (N chosen with the arrow buttons).
+// If a box is in the way, go around it:
+//   1. turn left and step sideways until the way forward is free
+//   2. drive forward next to the box until it is behind us
+//   3. step back right the same distance -> on the line again
+// Only forward driving counts towards N.
 
 #include "robot_config.h"
 
-#define SAFE_CM   20    // obstacle closer than this -> go around
-#define STEP_CM   5     // step size while going around
-#define BODY_CM   12    // extra so the whole robot body gets past
-#define FREE_CM   35    // farther than this = free
+#define SAFE_CM  20   // something closer than this -> go around it
+#define FREE_CM  40   // farther than this -> the way is free
+#define STEP_CM  5    // small steps while going around
+#define BODY_CM  15   // about the robot's length, so the whole body gets past
 
-float forward = 0;      // cm done along the line
-float maxSide = 0;
-int N = 100;            // cm, changeable
+int N = 100;          // cm to drive (changeable)
+float done = 0;       // cm already driven along the line
 
-void Avoid()
+// Turn right, measure the distance, turn back.
+int LookRight()
+{
+  int d;
+  TurnRight(90);
+  Wait(100);
+  d = SensorUS(SONAR);
+  TurnLeft(90);
+  return d;
+}
+
+void GoAround()
 {
   float side = 0;
-  int d;
 
-  // 1. sideways until free
+  // 1. sideways: facing left, "look right" = look forward along the line
   TurnLeft(90);
   do {
     Move(STEP_CM);
     side += STEP_CM;
-    TurnRight(90);
-    Wait(100);
-    d = SensorUS(SONAR);
-    TurnLeft(90);
-  } while (d < FREE_CM && side < 80);
+  } while (LookRight() < FREE_CM && side < 80);
   Move(BODY_CM);
   side += BODY_CM;
-  TurnRight(90);                    // facing forward again
+  TurnRight(90);                                 // facing forward again
 
-  // 2. forward until we are past the obstacle
+  // 2. forward: now "look right" = look at the box
   do {
     Move(STEP_CM);
-    forward += STEP_CM;
-    TurnRight(90);
-    Wait(100);
-    d = SensorUS(SONAR);
-    TurnLeft(90);
-  } while (d < side + 10 && forward < N);
+    done += STEP_CM;
+  } while (LookRight() < side + 10 && done < N);
   Move(BODY_CM);
-  forward += BODY_CM;
+  done += BODY_CM;
 
   // 3. back to the line
   TurnRight(90);
   Move(side);
   TurnLeft(90);
-  if (side > maxSide) maxSide = side;
 }
-
-string txt;
 
 task main()
 {
-  long t0, startDeg;
-  int obstacles = 0;
-  byte fh;
-  unsigned int cnt;
+  long s0, t0;
+  int boxes = 0;
 
   SetSensorLowspeed(SONAR);
 
-  // choose N
+  // choose N with the arrows, ENTER to start
   ClearScreen();
   TextOut(0, LCD_LINE1, "OBSTACLES");
-  TextOut(0, LCD_LINE3, "N cm (L/R):");
+  TextOut(0, LCD_LINE3, "N cm (arrows):");
   TextOut(0, LCD_LINE6, "ENTER = start");
   while (!ButtonPressed(BTNCENTER, false)) {
     if (ButtonPressed(BTNRIGHT, false)) { N += 10; Wait(250); }
     if (ButtonPressed(BTNLEFT, false) && N > 10) { N -= 10; Wait(250); }
-    TextOut(0, LCD_LINE4, "        ");
+    TextOut(0, LCD_LINE4, "     ");
     NumOut(0, LCD_LINE4, N);
     Wait(50);
   }
@@ -84,35 +78,22 @@ task main()
   Wait(500);
   t0 = CurrentTick();
 
-  while (forward < N) {
-    startDeg = MotorRotationCount(LEFT);
+  while (done < N) {
+    s0 = MotorRotationCount(LEFT);
     Forward(45);
-    until(SensorUS(SONAR) < SAFE_CM ||
-          forward + DegToCm(Travel(startDeg)) >= N);
+    until(SensorUS(SONAR) < SAFE_CM || done + DegToCm(Travel(s0)) >= N);
     Off(BOTH);
-    Wait(100);
-    forward += DegToCm(Travel(startDeg));
-    if (forward < N) {
-      obstacles++;
-      PlayTone(660, 100);
-      Avoid();
+    done += DegToCm(Travel(s0));
+    if (done < N) {                              // stopped early = a box
+      boxes++;
+      GoAround();
     }
   }
-  Off(BOTH);
-  t0 = CurrentTick() - t0;
 
   ClearScreen();
   TextOut(0, LCD_LINE1, "DONE");
-  TextOut(0, LCD_LINE2, "N cm:");       NumOut(60, LCD_LINE2, N);
-  TextOut(0, LCD_LINE3, "forward:");    NumOut(60, LCD_LINE3, forward);
-  TextOut(0, LCD_LINE4, "obstacles:");  NumOut(60, LCD_LINE4, obstacles);
-  TextOut(0, LCD_LINE5, "max side:");   NumOut(60, LCD_LINE5, maxSide);
-  TextOut(0, LCD_LINE6, "sec:");        NumOut(60, LCD_LINE6, t0 / 1000);
-
-  DeleteFile("obst.txt");
-  CreateFile("obst.txt", 512, fh);
-  txt = "N=" + NumToStr(N) + " forward=" + NumToStr(forward) + " obstacles=" + NumToStr(obstacles) + " maxside=" + NumToStr(maxSide) + " time_s=" + NumToStr(t0 / 1000);
-  WriteLnString(fh, txt, cnt);
-  CloseFile(fh);
+  TextOut(0, LCD_LINE2, "N cm:");  NumOut(50, LCD_LINE2, N);
+  TextOut(0, LCD_LINE3, "boxes:"); NumOut(50, LCD_LINE3, boxes);
+  TextOut(0, LCD_LINE4, "sec:");   NumOut(50, LCD_LINE4, (CurrentTick() - t0) / 1000);
   until(ButtonPressed(BTNCENTER, false));
 }

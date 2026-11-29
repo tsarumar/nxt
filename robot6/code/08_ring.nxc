@@ -1,141 +1,96 @@
 // Project 1 - Clean the Ring
-// Robot starts in the MIDDLE of the ring.
-// Loop:
-//   1. spin on the spot and look with the sonar for an object inside the ring
-//   2. aim at the middle of the object
-//   3. drive forward and push it until the color sensor sees the white ring border
-//   4. drive back the same distance to the middle, remember where the object was
-// If a full 360 degree turn finds nothing -> ring is clean -> STOP
-// and show a map of the pushed out objects on the screen (also saved in ring.txt).
+// Start: robot in the MIDDLE of the black ring.
+// Repeat:
+//   1. spin until the sonar sees an object inside the ring
+//   2. drive at it and push until the floor sensor sees the bright border
+//   3. drive back the same distance -> back in the middle
+// When one full spin sees nothing, the ring is clean:
+// stop and draw a map of the pushed objects on the screen.
 
 #include "robot_config.h"
 
-#define RING_CM    55    // objects farther than this are outside the ring
-#define EDGE       INPUT_WHITECOLOR   // colour of the ring border (our ring: black inside, white border)
-#define PUSH_POWER 75
-#define SPIN_POWER 35    // how fast it spins while looking (faster = quicker, but may miss thin objects)
-#define EXTRA_CM   4     // push a little more after the edge, so the object falls out
-#define MAX_CM     90    // safety: never drive more than this in one push
+#define RING_CM  50   // closer than this = inside the ring (ring radius minus a bit)
+#define AIM_DEG  10   // the sonar sees things at the edge of its beam, so turn a bit more
 
-int heading = 0;         // where the robot looks now (degrees, 0 = start)
-int objAngle[20];
-int objDist[20];
-int pushed = 0;
+int black;            // brightness of the black ring, measured at the start
+int angle = 0;        // where the robot is facing (0 = start, clockwise)
+int objects[20];      // angle of every pushed object (for the map)
+int count = 0;        // how many objects pushed
 
-int See()
+// 1. Spin right until the sonar sees something inside the ring.
+//    Returns how many degrees the robot turned (360 = nothing found).
+int SpinAndLook()
 {
-  Wait(60);
-  return SensorUS(SONAR);
-}
-
-// Spin right without stopping. Returns how many degrees the ROBOT turned.
-// mode 1: stop as soon as something is closer than RING_CM (or after maxAngle)
-// mode 2: stop as soon as it is NOT seen anymore (or after maxAngle)
-int SpinUntil(int mode, int maxAngle)
-{
-  long spinStart = MotorRotationCount(LEFT);
-  long limit = maxAngle * TURN_FACTOR;
-  long spun = 0;
-  int d;
-  OnFwdSync(BOTH, SPIN_POWER * DIR, 100);   // both wheels opposite = spin on the spot
-  while (spun < limit) {
-    d = SensorUS(SONAR);
-    if (mode == 1 && d < RING_CM) break;
-    if (mode == 2 && d >= RING_CM) break;
-    spun = MotorRotationCount(LEFT) - spinStart;
-    if (spun < 0) spun = -spun;
-    Wait(10);
+  long s0 = MotorRotationCount(LEFT);
+  int turned = 0;
+  OnFwdSync(BOTH, 30 * DIR, 100);                  // wheels opposite = spin on the spot
+  while (turned < 360 && SensorUS(SONAR) >= RING_CM) {
+    turned = abs(MotorRotationCount(LEFT) - s0) / TURN_FACTOR;
   }
   Off(BOTH);
-  spun = MotorRotationCount(LEFT) - spinStart;
-  if (spun < 0) spun = -spun;
-  return spun / TURN_FACTOR;
+  return turned;
+}
+
+// 2. Push forward until the floor gets bright (= the border).
+//    Returns how far it drove, in motor degrees.
+long PushOut()
+{
+  long s0 = MotorRotationCount(LEFT);
+  Forward(60);
+  until(Sensor(COLOR) > black + 15 || Travel(s0) > CmToDeg(80));
+  Off(BOTH);
+  Move(5);                                         // 5 cm more: the object falls out
+  return MotorRotationCount(LEFT) - s0;
 }
 
 void DrawMap()
 {
-  int i, x, y, a;
+  int i, a, x, y;
   ClearScreen();
-  CircleOut(32, 32, 25);                     // the ring
-  CircleOut(32, 32, 1);                      // robot in the middle
-  for (i = 0; i < pushed; i++) {
-    a = objAngle[i];
-    x = 32 + 30 * Sin(a) / 100;               // just outside the ring
-    y = 32 + 30 * Cos(a) / 100;
+  CircleOut(32, 32, 25);                           // the ring
+  for (i = 0; i < count; i++) {
+    a = objects[i];
+    x = 32 + 30 * Sin(a) / 100;                    // a dot just outside the ring
+    y = 32 + 30 * Cos(a) / 100;                    // at the object's angle
     CircleOut(x, y, 2);
   }
-  TextOut(66, LCD_LINE1, "Pushed");
-  NumOut(66, LCD_LINE2, pushed);
+  TextOut(66, LCD_LINE1, "CLEAN");
+  TextOut(66, LCD_LINE3, "pushed");
+  NumOut(66, LCD_LINE4, count);
 }
-
-string txt;
 
 task main()
 {
-  byte fh;
-  unsigned int cnt;
-  int turned, aimTurn, dist, i;
-  long t0, startDeg, driven;
+  int turned;
+  long driven, t0;
 
   SetSensorLowspeed(SONAR);
-  SetSensorColorFull(COLOR);
+  SetSensorColorRed(COLOR);                        // light mode: dark = low, bright = high
   ClearScreen();
   TextOut(0, LCD_LINE1, "CLEAN THE RING");
-  TextOut(0, LCD_LINE3, "Put me in the");
-  TextOut(0, LCD_LINE4, "middle, ENTER");
+  TextOut(0, LCD_LINE3, "In the middle,");
+  TextOut(0, LCD_LINE4, "press ENTER");
   WaitEnter();
+  black = Sensor(COLOR);                           // we start on black: remember it
   t0 = CurrentTick();
 
-  while (pushed < 20) {
-    // 1. search: spin smoothly and look all the time
-    turned = SpinUntil(1, 370);
-    heading = (heading + turned) % 360;
-    if (turned >= 360) break;                // full circle, nothing seen -> clean
+  while (count < 20) {
+    turned = SpinAndLook();                        // 1. find
+    if (turned >= 360) break;                      //    nothing all around -> clean
+    TurnRight(AIM_DEG);                            //    face the object
+    angle = (angle + turned + AIM_DEG) % 360;
 
-    // 2. aim at the middle of the object: keep spinning until we lose it,
-    //    then turn back half of that
-    aimTurn = SpinUntil(2, 60);
-    TurnLeft(aimTurn / 2);
-    heading = (heading + aimTurn / 2) % 360;
-
-    // 3. push until the edge
-    dist = See();
-    startDeg = MotorRotationCount(LEFT);
-    Forward(PUSH_POWER);
-    until(Sensor(COLOR) == EDGE ||
-          Travel(startDeg) > CmToDeg(MAX_CM));
-    Off(BOTH);
-    Move(EXTRA_CM);
-    driven = MotorRotationCount(LEFT) - startDeg;
-
-    // remember it
-    objAngle[pushed] = heading;
-    objDist[pushed] = dist;
-    pushed++;
+    driven = PushOut();                            // 2. push it out
+    objects[count] = angle;
+    count++;
     PlayTone(880, 100);
 
-    // 4. back to the middle
-    RotateMotorEx(BOTH, PUSH_POWER, -driven, 0, true, true);
+    RotateMotorEx(BOTH, 60, -driven, 0, true, true);   // 3. same way back = middle
   }
 
-  // finished
-  Off(BOTH);
-  t0 = CurrentTick() - t0;
-  PlayTone(1200, 500);
   DrawMap();
-  TextOut(66, LCD_LINE4, "CLEAN");
-  TextOut(66, LCD_LINE6, "sec:");
-  NumOut(66, LCD_LINE7, t0 / 1000);
-
-  DeleteFile("ring.txt");
-  CreateFile("ring.txt", 1024, fh);
-  txt = "time_s=" + NumToStr(t0 / 1000) + " pushed=" + NumToStr(pushed);
-  WriteLnString(fh, txt, cnt);
-  for (i = 0; i < pushed; i++) {
-    txt = "object " + NumToStr(i + 1) + ": angle " + NumToStr(objAngle[i]) + " deg, seen at " + NumToStr(objDist[i]) + " cm";
-    WriteLnString(fh, txt, cnt);
-  }
-  CloseFile(fh);
-
-  until(ButtonPressed(BTNCENTER, false));   // keep the map on screen
+  TextOut(66, LCD_LINE6, "sec");
+  NumOut(66, LCD_LINE7, (CurrentTick() - t0) / 1000);
+  PlayTone(1200, 500);
+  until(ButtonPressed(BTNCENTER, false));          // keep the map on the screen
 }

@@ -1,100 +1,75 @@
 // Project 2 - SCANNER (bar counter)
-// The robot drives slowly over the card, the color sensor (light mode, red lamp)
-// looks down. Bar = dark, background = white.
-//  - a bar is counted when the light goes from white to dark
-//  - a big white gap between bars = a new group starts
-// At the end: number of bars + working time on the screen,
-// the result is ADDED to Scaner.txt, and the sum is sent to the other robot
-// by Bluetooth (connect the 2 robots first, this robot = master, line 1).
+// The robot drives slowly over the card. The floor sensor measures brightness.
+// Every time it goes from white to dark = one more bar.
+// At the end: bars + time on the screen, the result is ADDED to Scaner.txt,
+// and the number is sent to the other robot by Bluetooth.
 
 #include "robot_config.h"
 
-#define SCAN_POWER  25    // slower = more accurate, faster = less time
-#define GROUP_GAP   2.0   // cm of white between bars that means "new group"
-#define END_GAP     6.0   // cm of white after the last bar = end of card
-#define BT_LINE     1     // Bluetooth connection number of the other robot
-
-int groupBars[10];
-
-string txt;
+#define SPEED   25    // slower = more accurate, faster = less time
+#define END_CM  5     // this much white after the last bar = end of the card
 
 task main()
 {
-  int white, black, thr, v, bars = 0, groups = 0, i;
+  int white, dark, middle, light, bars = 0;
   bool onBar = false;
-  long t0, ms, lastBarEnd, pos;
+  long t0, ms, s0, lastBarEnd = 0;
   byte fh;
   unsigned int cnt, size;
-  string s;
+  string txt;
 
+  // calibrate: measure white and a bar, the middle is the border between them
   SetSensorColorRed(COLOR);
   ClearScreen();
   TextOut(0, LCD_LINE1, "SCANNER");
-  TextOut(0, LCD_LINE3, "Sensor on WHITE");
-  TextOut(0, LCD_LINE4, "ENTER");
+  TextOut(0, LCD_LINE3, "On WHITE, ENTER");
   WaitEnter();
   white = Sensor(COLOR);
-  TextOut(0, LCD_LINE3, "Sensor on a BAR");
+  TextOut(0, LCD_LINE3, "On a BAR, ENTER");
   WaitEnter();
-  black = Sensor(COLOR);
-  thr = (white + black) / 2;               // middle between white and black
-  ClearScreen();
-  TextOut(0, LCD_LINE1, "white/black/thr");
-  NumOut(0, LCD_LINE2, white);
-  NumOut(30, LCD_LINE2, black);
-  NumOut(60, LCD_LINE2, thr);
-  TextOut(0, LCD_LINE4, "Put at start");
-  TextOut(0, LCD_LINE5, "ENTER = go");
+  dark = Sensor(COLOR);
+  middle = (white + dark) / 2;
+  TextOut(0, LCD_LINE3, "At start, ENTER");
   WaitEnter();
 
-  ResetRotationCount(LEFT);
-  lastBarEnd = 0;
+  // scan
   t0 = CurrentTick();
-  Forward(SCAN_POWER);
-
+  s0 = MotorRotationCount(LEFT);
+  Forward(SPEED);
   while (true) {
-    v = Sensor(COLOR);
-    pos = MotorRotationCount(LEFT) * DIR;
-    if (!onBar && v < thr - 3) {             // white -> dark: new bar
+    light = Sensor(COLOR);
+    if (!onBar && light < middle - 4) {        // white -> dark: a new bar
       onBar = true;
-      if (bars == 0 || DegToCm(pos - lastBarEnd) > GROUP_GAP) {
-        if (groups < 10) groups++;
-      }
       bars++;
-      groupBars[groups - 1]++;
     }
-    if (onBar && v > thr + 3) {              // dark -> white: bar ended
+    if (onBar && light > middle + 4) {         // dark -> white: the bar ended
       onBar = false;
-      lastBarEnd = pos;
+      lastBarEnd = Travel(s0);
     }
-    if (bars > 0 && !onBar && DegToCm(pos - lastBarEnd) > END_GAP) break;
-    if (DegToCm(pos) > 60) break;            // safety stop
+    if (bars > 0 && !onBar && Travel(s0) - lastBarEnd > CmToDeg(END_CM)) break;
+    if (Travel(s0) > CmToDeg(60)) break;       // safety: never more than 60 cm
   }
   Off(BOTH);
   ms = CurrentTick() - t0;
 
-  // screen
+  // 1. screen
   ClearScreen();
-  TextOut(0, LCD_LINE1, "BARS:");  NumOut(50, LCD_LINE1, bars);
-  TextOut(0, LCD_LINE2, "TIME ms:"); NumOut(50, LCD_LINE2, ms);
-  TextOut(0, LCD_LINE3, "GROUPS:"); NumOut(50, LCD_LINE3, groups);
-  s = "";
-  for (i = 0; i < groups; i++) s = s + NumToStr(groupBars[i]) + " ";
-  TextOut(0, LCD_LINE4, s);
+  TextOut(0, LCD_LINE1, "BARS:");    NumOut(60, LCD_LINE1, bars);
+  TextOut(0, LCD_LINE2, "TIME ms:"); NumOut(60, LCD_LINE2, ms);
 
-  // add result to the file
+  // 2. add the result to the file (create it the first time)
   if (OpenFileAppend("Scaner.txt", size, fh) != NO_ERR)
     CreateFile("Scaner.txt", 2048, fh);
-  txt = "bars=" + NumToStr(bars) + " time_ms=" + NumToStr(ms) + " groups: " + s;
+  txt = "bars=" + NumToStr(bars) + " time_ms=" + NumToStr(ms);
   WriteLnString(fh, txt, cnt);
   CloseFile(fh);
 
-  // send to the other robot
-  if (BluetoothStatus(BT_LINE) == NO_ERR) {
-    SendRemoteNumber(BT_LINE, MAILBOX1, bars);
-    TextOut(0, LCD_LINE6, "Sent by BT");
+  // 3. send to the other robot (connected on Bluetooth line 1)
+  if (BluetoothStatus(1) == NO_ERR) {
+    SendRemoteNumber(1, MAILBOX1, bars);
+    TextOut(0, LCD_LINE4, "Sent by BT");
   } else {
-    TextOut(0, LCD_LINE6, "No BT robot");
+    TextOut(0, LCD_LINE4, "No BT robot");
   }
   until(ButtonPressed(BTNCENTER, false));
 }
