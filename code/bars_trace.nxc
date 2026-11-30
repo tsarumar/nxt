@@ -1,0 +1,44 @@
+// Bars trace: drive over ONE group of bars and save every light reading
+// to trace.txt (raw 0-1023 and normal 0-100), to see how deep each bar's dip is.
+
+#include "robot_config.h"
+
+#define N 800
+
+int raw[N], pct[N];
+
+task main()
+{
+  int i = 0, k;
+  long s0;
+  byte fh;
+  unsigned int cnt;
+  string txt;
+
+  SetSensorColorRed(COLOR);
+  TextOut(0, LCD_LINE1, "START, ENTER");   // sensor on white, just before the group
+  WaitEnter();
+
+  s0 = MotorRotationCount(LEFT);
+  Forward(15);
+  while (i < N && Travel(s0) < CmToDeg(15)) {
+    raw[i] = SensorRaw(COLOR);
+    pct[i] = Sensor(COLOR);
+    i++;
+    Wait(10);
+  }
+  Off(BOTH);
+
+  DeleteFile("trace.txt");
+  CreateFile("trace.txt", 16000, fh);
+  for (k = 0; k < i; k++) {
+    txt = NumToStr(raw[k]) + " " + NumToStr(pct[k]);
+    WriteLnString(fh, txt, cnt);
+  }
+  CloseFile(fh);
+
+  TextOut(0, LCD_LINE1, "SAVED");
+  NumOut(0, LCD_LINE2, i);
+  PlayTone(880, 300);
+  until(ButtonPressed(BTNCENTER, false));
+}
