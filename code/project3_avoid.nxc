@@ -1,71 +1,56 @@
 // Project 3 - Obstacle Avoidance
-// Drive N cm along a straight line. At a box, go around it smoothly:
+// Drive N cm along a straight line. At a box, go around it:
 //
-//              ____2____
-//            1/   box   \3
-//   start ---/           \--- line ---> N cm
+//          +--2--+
+//          1 box 3
+//   start -+     +- line -> N cm
 //
-// 1 = turn left until the sonar jumps past the box's corner, drive diagonally
-// 2 = drive straight past the box (check it on the right every 5 cm)
-// 3 = the same diagonal back, so the robot is on the line again
+// 1 = left, 10 cm at a time, until the box is no longer in front
+// 2 = forward to the box, then 10 cm at a time until it is no longer on the right
+// 3 = right the same distance as 1 -> back on the line
+// Only things closer than NEAR count as the box, so walls far away are ignored.
 
 #include "robot_config.h"
 
-#define SAFE  15      // stop 15 cm before a box (sonar is exact from 5 cm, Report 2)
-#define EXTRA 15      // turn 15 deg more, so the whole body (not only the sonar) fits
-#define STEP  5       // check the box every 5 cm
-#define PASS  15      // extra cm after the box, so the back + cables get past
-
-// Diagonal length for every 5 deg from 20 to 65 deg: 23 cm / cos(angle).
-// A table, because Cos() works differently on different firmware.
-int DIAG[] = {24, 25, 27, 28, 30, 33, 36, 40, 46, 54};
+#define SAFE 15       // stop 15 cm before a box (sonar is exact from 5 cm, Report 2)
+#define NEAR 25       // closer than this = the box
+#define STEP 10       // check every 10 cm
+#define WIDE 10       // extra to the side: half the robot
+#define PASS 20       // extra forward: back of the robot + 5 cm of cables
 
 int N = 100;          // cm to drive, changed with the arrows
 float done = 0;       // cm already driven along the line
 
-// 1. Turn left 5 deg at a time. When the distance suddenly jumps by more
-//    than 15 cm, the beam has gone past the box's corner. Returns the angle.
-int TurnPastBox()
-{
-  int a = 0, last = SensorUS(SONAR), d;
-  while (a < 50) {
-    TurnLeft(5); a += 5;
-    Wait(60);                                       // new sonar value every ~50 ms
-    d = SensorUS(SONAR);
-    if (d > last + 15) break;                       // jump = past the corner
-    last = d;
-  }
-  TurnLeft(EXTRA);
-  return a + EXTRA;
-}
-
-// 2. Look right. Closer than 40 cm = the box is still there.
+// Turn right, read the sonar, turn back. True = the box is there.
 bool BoxOnRight()
 {
   int d;
   TurnRight(90);
-  Wait(150);
+  Wait(150);                                    // new sonar value every ~50 ms
   d = SensorUS(SONAR);
   TurnLeft(90);
-  return d < 40;
+  TextOut(0, LCD_LINE5, "    ");
+  NumOut(0, LCD_LINE5, d);                      // show what the sonar saw
+  return d < NEAR;
 }
 
 void GoAround()
 {
-  int a = TurnPastBox(), past = 0;                  // 1. turn left (max 65 deg)
-  int diag = DIAG[(a - 20) / 5];                    //    diagonal up to the box's front
-  NumOut(0, LCD_LINE5, a);                          //    show angle and diagonal
-  NumOut(40, LCD_LINE5, diag);
-  Move(diag);
-  TurnRight(a);                                     // 2. straight again, beside the box
-  done += SAFE + 8;
-  while (BoxOnRight() && past < 60) { Move(STEP); past += STEP; }   // max 60 cm
+  int side = 0, past = 0;
+
+  TurnLeft(90);                                 // 1. left until the box is not in front
+  do { Move(STEP); side += STEP; } while (BoxOnRight() && side < 60);
+  Move(WIDE); side += WIDE;
+
+  TurnRight(90);                                // 2. forward: first up to the box,
+  Move(SAFE + 8); past = SAFE + 8;              //    then until it is behind
+  while (BoxOnRight() && past < 80) { Move(STEP); past += STEP; }
   Move(PASS);
   done += past + PASS;
-  TurnRight(a);                                     // 3. same diagonal back
-  Move(diag);
-  TurnLeft(a);
-  done += SAFE + 8;
+
+  TurnRight(90);                                // 3. right, back to the line
+  Move(side);
+  TurnLeft(90);
 }
 
 task main()
@@ -88,9 +73,9 @@ task main()
     until(SensorUS(SONAR) < SAFE || done + DegToCm(Travel(s0)) >= N);
     Off(BOTH);
     done += DegToCm(Travel(s0));
-    if (done < N) GoAround();                       // stopped early = a box
+    if (done < N) GoAround();                   // stopped early = a box
   }
-  TextOut(0, LCD_LINE5, "DONE");
+  TextOut(0, LCD_LINE7, "DONE");
   PlayTone(880, 500);
   Wait(3000);
 }
