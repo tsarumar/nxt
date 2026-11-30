@@ -1,0 +1,66 @@
+// Project 1 - Clean the Ring
+// Robot starts in the middle. Repeat: find an object, push it over the
+// border, come back. A full spin with nothing found = clean -> show a map.
+
+#include "robot_config.h"
+
+#define RING_CM 50    // closer than this = inside the ring
+#define AIM     15    // half of the sonar beam (Report 2)
+
+int black;            // brightness of the black ring
+int angle = 0;        // where the robot faces (degrees)
+int objects[20];      // angle of each pushed object, for the map
+int count = 0;
+
+// Spin right until the sonar sees something inside the ring.
+// Returns the degrees turned (360 = nothing found).
+int Search()
+{
+  long s0 = MotorRotationCount(LEFT);
+  int turned = 0;
+  OnFwdSync(BOTH, 30 * DIR, 100);              // spin on the spot
+  while (turned < 360 && SensorUS(SONAR) >= RING_CM)
+    turned = abs(MotorRotationCount(LEFT) - s0) / TURN_FACTOR;
+  Off(BOTH);
+  return turned;
+}
+
+task main()
+{
+  int turned, i, a;
+  long s0;
+
+  SetSensorLowspeed(SONAR);
+  SetSensorColorRed(COLOR);                    // light mode: dark = low, bright = high
+  TextOut(0, LCD_LINE1, "Middle, ENTER");
+  WaitEnter();
+  black = Sensor(COLOR);                       // measure the black ring
+
+  while (true) {
+    turned = Search();                         // 1. find
+    if (turned >= 360) break;                  //    nothing found = clean
+    TurnRight(AIM);
+    angle = (angle + turned + AIM) % 360;
+    objects[count] = angle;
+    count++;
+
+    s0 = MotorRotationCount(LEFT);             // 2. push
+    Forward(60);
+    until(Sensor(COLOR) > black + 15 || Travel(s0) > CmToDeg(80));
+    Off(BOTH);
+    Move(5);                                   //    5 cm more: it falls out
+
+    RotateMotorEx(BOTH, 60, s0 - MotorRotationCount(LEFT), 0, true, true);  // 3. back
+  }
+
+  ClearScreen();                               // the map
+  CircleOut(32, 32, 25);
+  for (i = 0; i < count; i++) {
+    a = objects[i];
+    CircleOut(32 + 30 * Sin(a) / 100, 32 + 30 * Cos(a) / 100, 2);
+  }
+  TextOut(70, LCD_LINE1, "CLEAN");
+  NumOut(70, LCD_LINE2, count);
+  PlayTone(880, 500);
+  until(ButtonPressed(BTNCENTER, false));
+}
