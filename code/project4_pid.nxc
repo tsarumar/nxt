@@ -13,7 +13,7 @@
 task main()
 {
   int white, black, middle;
-  long error, last = 0, integral = 0, turn, s0, t0;
+  long error, last = 0, integral = 0, turn, speed, s0, t0;
 
   SetSensorColorRed(COLOR);                    // light mode
   TextOut(0, LCD_LINE1, "WHITE, ENTER");
@@ -32,8 +32,12 @@ task main()
     error = Sensor(COLOR) - middle;            // + too white, - too black
     integral = integral * 2 / 3 + error;       // recent errors, old ones fade
     turn = (KP * error + KI * integral + KD * (error - last)) / 100;
-    OnFwd(LEFT,  (SPEED + turn) * DIR);
-    OnFwd(RIGHT, (SPEED - turn) * DIR);
+    // 90 deg corners: far from the edge = slow down, at -15/+15 = stop and
+    // turn on the spot. So it can't drive across the tape to the OTHER edge.
+    speed = SPEED - 2 * abs(error);
+    if (speed < 0) speed = 0;
+    OnFwd(LEFT,  (speed + turn) * DIR);
+    OnFwd(RIGHT, (speed - turn) * DIR);
     last = error;
     if (LAP_CM > 0 && DegToCm(Travel(s0)) >= LAP_CM) break;   // one round
   }
