@@ -1,36 +1,48 @@
 // Project 3 - Obstacle Avoidance
-// Drive N cm. At a box: step left until free, drive past it, step back.
-// Only forward driving counts towards N.
+// Drive N cm along a straight line. At a box: go around it in a rectangle
+// and come back to the line. Only driving forward counts towards N.
+//
+//          +--2--+
+//          1 box 3
+//   start -+     +- line -> N cm
+//
+// 1 = left until the box is not in front, 2 = forward until it is behind,
+// 3 = right the same distance as 1, back on the line.
 
 #include "robot_config.h"
 
-#define SAFE 20       // box closer than this (cm) -> go around
-#define STEP 5        // small steps (cm)
-#define BODY 15       // robot length, so the whole body gets past
+#define SAFE 15       // stop 15 cm before a box (sonar is exact from 5 cm, Report 2)
+#define FREE 30       // sonar farther than this = no box there
+#define STEP 5        // small steps, so the path stays close to the line
+#define WIDE 12       // extra to the side: half the robot + margin
+#define PASS 20       // extra forward: back of the robot + 5 cm of cables
 
 int N = 100;          // cm to drive, changed with the arrows
 float done = 0;       // cm already driven along the line
 
-int LookRight()       // turn right, measure, turn back
+// Turn right (towards the box), measure, turn back. True = box still there.
+bool BoxOnRight()
 {
   int d;
   TurnRight(90);
-  Wait(100);
+  Wait(150);                              // new sonar value every ~50 ms (Report 2)
   d = SensorUS(SONAR);
   TurnLeft(90);
-  return d;
+  return d < FREE;
 }
 
 void GoAround()
 {
   float side = 0;
-  TurnLeft(90);                                            // 1. step left
-  do { Move(STEP); side += STEP; } while (LookRight() < 40 && side < 80);
-  Move(BODY); side += BODY;
-  TurnRight(90);                                           // 2. drive past
-  do { Move(STEP); done += STEP; } while (LookRight() < side + 10 && done < N);
-  Move(BODY); done += BODY;
-  TurnRight(90); Move(side); TurnLeft(90);                 // 3. back to the line
+  TurnLeft(90);                                              // 1. left
+  do { Move(STEP); side += STEP; } while (BoxOnRight());
+  Move(WIDE); side += WIDE;
+  TurnRight(90);                                             // 2. forward, past the box
+  do { Move(STEP); done += STEP; } while (BoxOnRight());
+  Move(PASS); done += PASS;
+  TurnRight(90);                                             // 3. back to the line
+  Move(side);
+  TurnLeft(90);
 }
 
 task main()
@@ -49,11 +61,11 @@ task main()
 
   while (done < N) {
     s0 = MotorRotationCount(LEFT);
-    Forward(45);
+    Forward(35);
     until(SensorUS(SONAR) < SAFE || done + DegToCm(Travel(s0)) >= N);
     Off(BOTH);
     done += DegToCm(Travel(s0));
-    if (done < N) GoAround();                              // stopped early = a box
+    if (done < N) GoAround();                                // stopped early = a box
   }
   TextOut(0, LCD_LINE5, "DONE");
   PlayTone(880, 500);
