@@ -16,6 +16,10 @@
 #define STEP  5       // check the box every 5 cm
 #define PASS  15      // extra cm after the box, so the back + cables get past
 
+// Diagonal length for every 5 deg from 20 to 65 deg: 23 cm / cos(angle).
+// A table, because Cos() works differently on different firmware.
+int DIAG[] = {24, 25, 27, 28, 30, 33, 36, 40, 46, 54};
+
 int N = 100;          // cm to drive, changed with the arrows
 float done = 0;       // cm already driven along the line
 
@@ -49,8 +53,9 @@ bool BoxOnRight()
 void GoAround()
 {
   int a = TurnPastBox(), past = 0;                  // 1. turn left (max 65 deg)
-  float diag = (SAFE + 8) * 100.0 / Cos(a);         //    diagonal up to the box's front
-  NumOut(0, LCD_LINE5, a);                          //    show the angle (for checking)
+  int diag = DIAG[(a - 20) / 5];                    //    diagonal up to the box's front
+  NumOut(0, LCD_LINE5, a);                          //    show angle and diagonal
+  NumOut(40, LCD_LINE5, diag);
   Move(diag);
   TurnRight(a);                                     // 2. straight again, beside the box
   done += SAFE + 8;

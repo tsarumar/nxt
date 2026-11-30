@@ -15,6 +15,10 @@ int objects[20];      // angle of each pushed object, for the map
 int count = 0;
 long s0;              // motor position when the spin started
 
+// sin x100 every 30 deg, for the map (a table, because Sin() works
+// differently on different firmware). cos = the value 3 steps later.
+int SIN30[] = {0, 50, 87, 100, 87, 50, 0, -50, -87, -100, -87, -50};
+
 // How many degrees the robot has turned since the spin started.
 int Turned()
 {
@@ -82,8 +86,8 @@ task main()
   ClearScreen();                               // 4. the map
   CircleOut(32, 32, 25);
   for (i = 0; i < count; i++) {
-    a = objects[i];
-    CircleOut(32 + 30 * Sin(a) / 100, 32 + 30 * Cos(a) / 100, 2);
+    a = (objects[i] + 15) / 30 % 12;           // nearest 30 deg step (0..11)
+    CircleOut(32 + 30 * SIN30[a] / 100, 32 + 30 * SIN30[(a + 3) % 12] / 100, 2);
   }
   TextOut(70, LCD_LINE1, "CLEAN");
   NumOut(70, LCD_LINE2, count);
