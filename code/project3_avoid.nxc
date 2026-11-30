@@ -1,48 +1,63 @@
 // Project 3 - Obstacle Avoidance
-// Drive N cm along a straight line. At a box: go around it in a rectangle
-// and come back to the line. Only driving forward counts towards N.
+// Drive N cm along a straight line. At a box, go around it smoothly:
 //
-//          +--2--+
-//          1 box 3
-//   start -+     +- line -> N cm
+//              ____2____
+//            1/   box   \3
+//   start ---/           \--- line ---> N cm
 //
-// 1 = left until the box is not in front, 2 = forward until it is behind,
-// 3 = right the same distance as 1, back on the line.
+// 1 = turn left until the sonar no longer sees the box, drive diagonally
+// 2 = drive straight past the box (check it on the right every 5 cm)
+// 3 = the same diagonal back, so the robot is on the line again
 
 #include "robot_config.h"
 
-#define SAFE 15       // stop 15 cm before a box (sonar is exact from 5 cm, Report 2)
-#define FREE 30       // sonar farther than this = no box there
-#define STEP 5        // small steps, so the path stays close to the line
-#define WIDE 12       // extra to the side: half the robot + margin
-#define PASS 20       // extra forward: back of the robot + 5 cm of cables
+#define SAFE  15      // stop 15 cm before a box (sonar is exact from 5 cm, Report 2)
+#define EXTRA 15      // turn 15 deg more, so the whole body (not only the sonar) fits
+#define STEP  5       // check the box every 5 cm
+#define PASS  15      // extra cm after the box, so the back + cables get past
 
 int N = 100;          // cm to drive, changed with the arrows
 float done = 0;       // cm already driven along the line
 
-// Turn right (towards the box), measure, turn back. True = box still there.
-bool BoxOnRight()
+// 1. Spin left slowly until the box leaves the sonar beam. Returns the angle.
+int TurnPastBox()
+{
+  int a = 0;
+  long s0 = MotorRotationCount(LEFT);
+  OnFwdSync(BOTH, 20 * DIR, -100);                  // spin left
+  while (SensorUS(SONAR) < SAFE + 20 && a < 60)
+    a = abs(MotorRotationCount(LEFT) - s0) / TURN_FACTOR;
+  Off(BOTH);
+  a = abs(MotorRotationCount(LEFT) - s0) / TURN_FACTOR;
+  TurnLeft(EXTRA);
+  return a + EXTRA;
+}
+
+// 2. Look right: is something closer than the line? Then the box is still there.
+bool BoxOnRight(float side)
 {
   int d;
   TurnRight(90);
-  Wait(150);                              // new sonar value every ~50 ms (Report 2)
+  Wait(150);                                        // new sonar value every ~50 ms
   d = SensorUS(SONAR);
   TurnLeft(90);
-  return d < FREE;
+  return d < side;
 }
 
 void GoAround()
 {
-  float side = 0;
-  TurnLeft(90);                                              // 1. left
-  do { Move(STEP); side += STEP; } while (BoxOnRight());
-  Move(WIDE); side += WIDE;
-  TurnRight(90);                                             // 2. forward, past the box
-  do { Move(STEP); done += STEP; } while (BoxOnRight());
+  int a = TurnPastBox();                            // 1. turn left
+  float diag = (SAFE + 8) * 100.0 / Cos(a);         //    diagonal up to the box's front
+  float side = diag * Sin(a) / 100;                 //    how far left of the line that is
+  Move(diag);
+  TurnRight(a);                                     // 2. straight again, beside the box
+  done += SAFE + 8;
+  while (BoxOnRight(side)) { Move(STEP); done += STEP; }
   Move(PASS); done += PASS;
-  TurnRight(90);                                             // 3. back to the line
-  Move(side);
-  TurnLeft(90);
+  TurnRight(a);                                     // 3. same diagonal back
+  Move(diag);
+  TurnLeft(a);
+  done += SAFE + 8;
 }
 
 task main()
@@ -65,7 +80,7 @@ task main()
     until(SensorUS(SONAR) < SAFE || done + DegToCm(Travel(s0)) >= N);
     Off(BOTH);
     done += DegToCm(Travel(s0));
-    if (done < N) GoAround();                                // stopped early = a box
+    if (done < N) GoAround();                       // stopped early = a box
   }
   TextOut(0, LCD_LINE5, "DONE");
   PlayTone(880, 500);
