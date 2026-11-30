@@ -1,36 +1,44 @@
 // Project 2 - SCANNER
-// Drive slowly over the card. White -> dark = one more bar.
+// Card: 10 cm long, bars ~0.5 cm wide, one bar every 1.5 cm.
+// The bars are smaller than the sensor's light spot, so it never reads
+// full black or full white. Instead we count the DIPS in brightness:
+//   light drops STEP below the brightest value  -> a bar starts (+1)
+//   light rises STEP above the darkest value    -> the bar ends
 // At the end: bars + time on screen, added to Scaner.txt, sent by Bluetooth.
 
 #include "robot_config.h"
 
+#define STEP  3       // size of a dip. Too few bars -> 2, too many -> 4
+#define SPEED 15      // slow, so no bar is skipped
+#define END   3       // cm of white after a bar = end (2x the 1.5 cm spacing)
+#define MAX   15      // never drive more than 15 cm (card is 10 cm)
+
 task main()
 {
-  int white, dark, middle, bars = 0;
+  int v, hi = 0, lo = 100, bars = 0;
   bool onBar = false;
   long t0, ms, s0, lastEnd = 0;
   byte fh;
   unsigned int cnt, size;
   string txt;
 
-  SetSensorColorRed(COLOR);                    // light mode
-  TextOut(0, LCD_LINE1, "WHITE, ENTER");
+  SetSensorColorRed(COLOR);                    // light mode: dark = low, bright = high
+  TextOut(0, LCD_LINE1, "START, ENTER");       // sensor on white, ~1 cm before bar 1
   WaitEnter();
-  white = Sensor(COLOR);
-  TextOut(0, LCD_LINE1, "BAR,   ENTER");
-  WaitEnter();
-  dark = Sensor(COLOR);
-  TextOut(0, LCD_LINE1, "START, ENTER");
-  WaitEnter();
-  middle = (white + dark) / 2;                 // the border between white and bar
 
   t0 = CurrentTick();
   s0 = MotorRotationCount(LEFT);
-  Forward(30);
-  while (Travel(s0) < CmToDeg(60)) {           // never more than 60 cm
-    if (!onBar && Sensor(COLOR) < middle - 4) { onBar = true; bars++; }               // white -> dark
-    if (onBar && Sensor(COLOR) > middle + 4) { onBar = false; lastEnd = Travel(s0); } // dark -> white
-    if (bars > 0 && !onBar && Travel(s0) - lastEnd > CmToDeg(5)) break;               // 5 cm white = end
+  Forward(SPEED);
+  while (Travel(s0) < CmToDeg(MAX)) {
+    v = Sensor(COLOR);
+    if (!onBar) {
+      if (v > hi) hi = v;                                  // brightest so far
+      if (v < hi - STEP) { onBar = true; bars++; lo = v; } // dropped = bar starts
+    } else {
+      if (v < lo) lo = v;                                  // darkest of this bar
+      if (v > lo + STEP) { onBar = false; hi = v; lastEnd = Travel(s0); } // rose = bar ends
+    }
+    if (bars > 0 && !onBar && Travel(s0) - lastEnd > CmToDeg(END)) break; // white = end
   }
   Off(BOTH);
   ms = CurrentTick() - t0;

@@ -45,7 +45,10 @@ int Search()
   until(Twice(false));
   last = Turned();                             // object leaves the beam
   Off(BOTH);
-  TurnLeft((last - first) / 2);                // face its middle
+  // Turn back to the middle of the object. Turned() counts the slide after
+  // stopping; +5 makes up for the sonar reacting late (2 readings x 60 ms).
+  // Still right of the object -> 8, left of it -> 2.
+  TurnLeft(Turned() - (first + last) / 2 + 5);
   return (first + last) / 2;
 }
 
