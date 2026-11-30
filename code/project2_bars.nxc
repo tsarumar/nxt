@@ -1,42 +1,53 @@
 // Project 2 - SCANNER
-// Card: 10 cm long, bars ~0.5 cm wide, one bar every 1.5 cm.
-// Drive slowly over the card. Light under LIMIT = on a bar (+1 bar).
+// Small bars are thinner than the sensor's light spot, so it never reads full
+// black or full white - only a small DIP in the light for each bar.
+// So we count dips, and use the RAW value (0-1023, not 0-100):
+// the same dip is 10x bigger in numbers, so even thin bars show up.
+//   light drops STEP below the brightest value  -> a bar starts (+1)
+//   light rises STEP above the darkest value    -> the bar ends
 // At the end: bars + time on screen, added to Scaner.txt, sent by Bluetooth.
 
 #include "robot_config.h"
 
-#define LIMIT 35      // under this = on a bar. Set it from the live number (below)
+#define STEP  15      // dip size (raw). Misses thin bars -> 10, counts extra -> 20
+#define SPEED 15      // slow, so no bar is skipped
 #define END   3       // cm of white after a bar = end of the card
-#define MAX   15      // never drive more than 15 cm (card is 10 cm)
+#define MAX   15      // never drive more than 15 cm
 
 task main()
 {
-  int bars = 0;
+  int v, hi = 0, lo = 1023, bars = 0;
   bool onBar = false;
   long t0, ms, s0, lastEnd = 0;
   byte fh;
   unsigned int cnt, size;
   string txt;
 
-  SetSensorColorRed(COLOR);                    // light mode: dark = low, bright = high
+  SetSensorColorRed(COLOR);                    // red light: dark = low, bright = high
 
-  // Live number: slide the robot by hand over a bar, then a gap.
-  // LIMIT = halfway between the two numbers. Then put it before bar 1, ENTER.
+  // Live raw number: slide by hand over a bar and a gap to see the dip size.
+  // Then put the sensor on white just before bar 1 and press ENTER.
   while (!ButtonPressed(BTNCENTER, false)) {
     ClearScreen();
     TextOut(0, LCD_LINE1, "START, ENTER");
-    NumOut(0, LCD_LINE3, Sensor(COLOR));
+    NumOut(0, LCD_LINE3, SensorRaw(COLOR));
     Wait(100);
   }
   until(!ButtonPressed(BTNCENTER, false));
 
   t0 = CurrentTick();
   s0 = MotorRotationCount(LEFT);
-  Forward(15);                                 // slow, so no bar is skipped
+  Forward(SPEED);
   while (Travel(s0) < CmToDeg(MAX)) {
-    if (!onBar && Sensor(COLOR) < LIMIT) { onBar = true; bars++; }                    // white -> bar
-    if (onBar && Sensor(COLOR) > LIMIT + 2) { onBar = false; lastEnd = Travel(s0); } // bar -> white
-    if (bars > 0 && !onBar && Travel(s0) - lastEnd > CmToDeg(END)) break;             // end of card
+    v = SensorRaw(COLOR);
+    if (!onBar) {
+      if (v > hi) hi = v;                                  // brightest so far
+      if (v < hi - STEP) { onBar = true; bars++; lo = v; } // dropped = bar starts
+    } else {
+      if (v < lo) lo = v;                                  // darkest of this bar
+      if (v > lo + STEP) { onBar = false; hi = v; lastEnd = Travel(s0); } // rose = bar ends
+    }
+    if (bars > 0 && !onBar && Travel(s0) - lastEnd > CmToDeg(END)) break; // white = end
   }
   Off(BOTH);
   ms = CurrentTick() - t0;
