@@ -1,53 +1,36 @@
 // Project 2 - SCANNER
-// Small bars are thinner than the sensor's light spot, so it never reads full
-// black or full white - only a small DIP in the light for each bar.
-// So we count dips, and use the RAW value (0-1023, not 0-100):
-// the same dip is 10x bigger in numbers, so even thin bars show up.
-//   light drops STEP below the brightest value  -> a bar starts (+1)
-//   light rises STEP above the darkest value    -> the bar ends
-// At the end: bars + time on screen, added to Scaner.txt, sent by Bluetooth.
+// Every bar makes the light dip a little. Count the dips.
 
 #include "robot_config.h"
 
-#define STEP  15      // dip size (raw). Misses thin bars -> 10, counts extra -> 20
-#define SPEED 15      // slow, so no bar is skipped
-#define END   3       // cm of white after a bar = end of the card
-#define MAX   15      // never drive more than 15 cm
+#define STEP 20       // how big a dip must be (raw light 0-1023)
 
 task main()
 {
-  int v, hi = 0, lo = 1023, bars = 0;
+  int v, bright = 0, dark = 1023, bars = 0;
   bool onBar = false;
   long t0, ms, s0, lastEnd = 0;
   byte fh;
   unsigned int cnt, size;
   string txt;
 
-  SetSensorColorRed(COLOR);                    // red light: dark = low, bright = high
-
-  // Live raw number: slide by hand over a bar and a gap to see the dip size.
-  // Then put the sensor on white just before bar 1 and press ENTER.
-  while (!ButtonPressed(BTNCENTER, false)) {
-    ClearScreen();
-    TextOut(0, LCD_LINE1, "START, ENTER");
-    NumOut(0, LCD_LINE3, SensorRaw(COLOR));
-    Wait(100);
-  }
-  until(!ButtonPressed(BTNCENTER, false));
+  SetSensorColorRed(COLOR);
+  TextOut(0, LCD_LINE1, "START, ENTER");
+  WaitEnter();
 
   t0 = CurrentTick();
   s0 = MotorRotationCount(LEFT);
-  Forward(SPEED);
-  while (Travel(s0) < CmToDeg(MAX)) {
+  Forward(15);
+  while (Travel(s0) < CmToDeg(15)) {
     v = SensorRaw(COLOR);
     if (!onBar) {
-      if (v > hi) hi = v;                                  // brightest so far
-      if (v < hi - STEP) { onBar = true; bars++; lo = v; } // dropped = bar starts
+      if (v > bright) bright = v;                                  // brightest so far
+      if (v < bright - STEP) { onBar = true; bars++; dark = v; }   // got darker = bar
     } else {
-      if (v < lo) lo = v;                                  // darkest of this bar
-      if (v > lo + STEP) { onBar = false; hi = v; lastEnd = Travel(s0); } // rose = bar ends
+      if (v < dark) dark = v;                                      // darkest so far
+      if (v > dark + STEP) { onBar = false; bright = v; lastEnd = Travel(s0); } // got brighter = gap
     }
-    if (bars > 0 && !onBar && Travel(s0) - lastEnd > CmToDeg(END)) break; // white = end
+    if (bars > 0 && !onBar && Travel(s0) - lastEnd > CmToDeg(3)) break;  // 3 cm white = end
   }
   Off(BOTH);
   ms = CurrentTick() - t0;
@@ -56,12 +39,12 @@ task main()
   TextOut(0, LCD_LINE1, "BARS:");    NumOut(60, LCD_LINE1, bars);
   TextOut(0, LCD_LINE2, "TIME ms:"); NumOut(60, LCD_LINE2, ms);
 
-  if (OpenFileAppend("Scaner.txt", size, fh) != NO_ERR)   // 2. file (add a line)
+  if (OpenFileAppend("Scaner.txt", size, fh) != NO_ERR)   // 2. file
     CreateFile("Scaner.txt", 2048, fh);
   txt = "bars=" + NumToStr(bars) + " time_ms=" + NumToStr(ms);
   WriteLnString(fh, txt, cnt);
   CloseFile(fh);
 
-  SendRemoteNumber(1, MAILBOX1, bars);         // 3. to the robot on Bluetooth line 1
+  SendRemoteNumber(1, MAILBOX1, bars);         // 3. Bluetooth
   until(ButtonPressed(BTNCENTER, false));
 }
