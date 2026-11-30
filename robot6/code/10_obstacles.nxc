@@ -1,23 +1,17 @@
 // Project 3 - Obstacle Avoidance
-// Drive N cm straight (N chosen with the arrow buttons).
-// If a box is in the way, go around it:
-//   1. turn left and step sideways until the way forward is free
-//   2. drive forward next to the box until it is behind us
-//   3. step back right the same distance -> on the line again
+// Drive N cm. At a box: step left until free, drive past it, step back.
 // Only forward driving counts towards N.
 
 #include "robot_config.h"
 
-#define SAFE_CM  20   // something closer than this -> go around it
-#define FREE_CM  40   // farther than this -> the way is free
-#define STEP_CM  5    // small steps while going around
-#define BODY_CM  15   // about the robot's length, so the whole body gets past
+#define SAFE 20       // box closer than this (cm) -> go around
+#define STEP 5        // small steps (cm)
+#define BODY 15       // robot length, so the whole body gets past
 
-int N = 100;          // cm to drive (changeable)
+int N = 100;          // cm to drive, changed with the arrows
 float done = 0;       // cm already driven along the line
 
-// Turn right, measure the distance, turn back.
-int LookRight()
+int LookRight()       // turn right, measure, turn back
 {
   int d;
   TurnRight(90);
@@ -30,70 +24,38 @@ int LookRight()
 void GoAround()
 {
   float side = 0;
-
-  // 1. sideways: facing left, "look right" = look forward along the line
-  TurnLeft(90);
-  do {
-    Move(STEP_CM);
-    side += STEP_CM;
-  } while (LookRight() < FREE_CM && side < 80);
-  Move(BODY_CM);
-  side += BODY_CM;
-  TurnRight(90);                                 // facing forward again
-
-  // 2. forward: now "look right" = look at the box
-  do {
-    Move(STEP_CM);
-    done += STEP_CM;
-  } while (LookRight() < side + 10 && done < N);
-  Move(BODY_CM);
-  done += BODY_CM;
-
-  // 3. back to the line
-  TurnRight(90);
-  Move(side);
-  TurnLeft(90);
+  TurnLeft(90);                                            // 1. step left
+  do { Move(STEP); side += STEP; } while (LookRight() < 40 && side < 80);
+  Move(BODY); side += BODY;
+  TurnRight(90);                                           // 2. drive past
+  do { Move(STEP); done += STEP; } while (LookRight() < side + 10 && done < N);
+  Move(BODY); done += BODY;
+  TurnRight(90); Move(side); TurnLeft(90);                 // 3. back to the line
 }
 
 task main()
 {
-  long s0, t0;
-  int boxes = 0;
-
+  long s0;
   SetSensorLowspeed(SONAR);
-
-  // choose N with the arrows, ENTER to start
-  ClearScreen();
-  TextOut(0, LCD_LINE1, "OBSTACLES");
-  TextOut(0, LCD_LINE3, "N cm (arrows):");
-  TextOut(0, LCD_LINE6, "ENTER = start");
+  TextOut(0, LCD_LINE1, "N: arrows,ENTER");
   while (!ButtonPressed(BTNCENTER, false)) {
-    if (ButtonPressed(BTNRIGHT, false)) { N += 10; Wait(250); }
-    if (ButtonPressed(BTNLEFT, false) && N > 10) { N -= 10; Wait(250); }
-    TextOut(0, LCD_LINE4, "     ");
-    NumOut(0, LCD_LINE4, N);
-    Wait(50);
+    if (ButtonPressed(BTNRIGHT, false)) N += 10;
+    if (ButtonPressed(BTNLEFT, false) && N > 10) N -= 10;
+    TextOut(0, LCD_LINE3, "     ");
+    NumOut(0, LCD_LINE3, N);
+    Wait(200);
   }
-  until(!ButtonPressed(BTNCENTER, false));
   Wait(500);
-  t0 = CurrentTick();
 
   while (done < N) {
     s0 = MotorRotationCount(LEFT);
     Forward(45);
-    until(SensorUS(SONAR) < SAFE_CM || done + DegToCm(Travel(s0)) >= N);
+    until(SensorUS(SONAR) < SAFE || done + DegToCm(Travel(s0)) >= N);
     Off(BOTH);
     done += DegToCm(Travel(s0));
-    if (done < N) {                              // stopped early = a box
-      boxes++;
-      GoAround();
-    }
+    if (done < N) GoAround();                              // stopped early = a box
   }
-
-  ClearScreen();
-  TextOut(0, LCD_LINE1, "DONE");
-  TextOut(0, LCD_LINE2, "N cm:");  NumOut(50, LCD_LINE2, N);
-  TextOut(0, LCD_LINE3, "boxes:"); NumOut(50, LCD_LINE3, boxes);
-  TextOut(0, LCD_LINE4, "sec:");   NumOut(50, LCD_LINE4, (CurrentTick() - t0) / 1000);
-  until(ButtonPressed(BTNCENTER, false));
+  TextOut(0, LCD_LINE5, "DONE");
+  PlayTone(880, 500);
+  Wait(3000);
 }

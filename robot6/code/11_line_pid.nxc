@@ -1,56 +1,47 @@
 // Project 4 - Line follower, ONE colour sensor, PID
-// The sensor follows the EDGE of the black line (half black, half white).
-//   error = brightness - middle      (+ too much white, - too much black)
-//   turn  = Kp*error + Ki*integral + Kd*(error - lastError)
-//   left motor = SPEED + turn,  right motor = SPEED - turn
-// The K values are x100 (KP 250 = 2.50) so we only need whole numbers.
+// Follow the EDGE of the line: error = brightness - middle.
+// turn = P + I + D.  Left = SPEED + turn, right = SPEED - turn.
 
 #include "robot_config.h"
 
-#define KP     250    // P: how hard to steer when off the edge
-#define KI     5      // I: helps in long curves
-#define KD     600    // D: stops the wobbling
+#define KP     250    // 2.50  P: steer harder when far from the edge
+#define KI     5      // 0.05  I: helps in long curves
+#define KD     600    // 6.00  D: stops the wobbling
 #define SPEED  30     // base power
-#define SIDE   1      // robot steers away from the line? change to -1
-#define LAP_CM 0      // length of one round (0 = stop with ENTER)
+#define LAP_CM 0      // one round in cm (0 = stop with ENTER)
 
 task main()
 {
   int white, black, middle;
-  long light, error, lastError = 0, integral = 0, turn, s0, t0;
+  long error, last = 0, integral = 0, turn, s0, t0;
 
-  // calibrate
-  SetSensorColorRed(COLOR);
-  ClearScreen();
-  TextOut(0, LCD_LINE1, "PID LINE");
-  TextOut(0, LCD_LINE3, "On WHITE, ENTER");
+  SetSensorColorRed(COLOR);                    // light mode
+  TextOut(0, LCD_LINE1, "WHITE, ENTER");
   WaitEnter();
   white = Sensor(COLOR);
-  TextOut(0, LCD_LINE3, "On BLACK, ENTER");
+  TextOut(0, LCD_LINE1, "BLACK, ENTER");
   WaitEnter();
   black = Sensor(COLOR);
-  middle = (white + black) / 2;                 // the value exactly on the edge
-  TextOut(0, LCD_LINE3, "On EDGE, ENTER ");
+  TextOut(0, LCD_LINE1, "EDGE,  ENTER");
   WaitEnter();
+  middle = (white + black) / 2;                // brightness exactly on the edge
 
   s0 = MotorRotationCount(LEFT);
   t0 = CurrentTick();
   while (!ButtonPressed(BTNCENTER, false)) {
-    light = Sensor(COLOR);
-    error = light - middle;
-    integral = integral * 2 / 3 + error;        // recent errors added up, old ones fade
-    turn = SIDE * (KP * error + KI * integral + KD * (error - lastError)) / 100;
+    error = Sensor(COLOR) - middle;            // + too white, - too black
+    integral = integral * 2 / 3 + error;       // recent errors, old ones fade
+    turn = (KP * error + KI * integral + KD * (error - last)) / 100;
     OnFwd(LEFT,  (SPEED + turn) * DIR);
     OnFwd(RIGHT, (SPEED - turn) * DIR);
-    lastError = error;
-    if (LAP_CM > 0 && DegToCm(Travel(s0)) >= LAP_CM) break;   // one round done
+    last = error;
+    if (LAP_CM > 0 && DegToCm(Travel(s0)) >= LAP_CM) break;   // one round
   }
   Off(BOTH);
 
   ClearScreen();
-  TextOut(0, LCD_LINE1, "ROUND DONE");
-  TextOut(0, LCD_LINE3, "sec:");    NumOut(50, LCD_LINE3, (CurrentTick() - t0) / 1000);
-  TextOut(0, LCD_LINE4, "cm:");     NumOut(50, LCD_LINE4, DegToCm(Travel(s0)));
+  TextOut(0, LCD_LINE1, "cm:");  NumOut(40, LCD_LINE1, DegToCm(Travel(s0)));
+  TextOut(0, LCD_LINE2, "sec:"); NumOut(40, LCD_LINE2, (CurrentTick() - t0) / 1000);
   Wait(1000);
   until(ButtonPressed(BTNCENTER, false));
 }
