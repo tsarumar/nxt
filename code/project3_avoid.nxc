@@ -5,7 +5,7 @@
 //            1/   box   \3
 //   start ---/           \--- line ---> N cm
 //
-// 1 = turn left until the sonar no longer sees the box, drive diagonally
+// 1 = turn left until the sonar jumps past the box's corner, drive diagonally
 // 2 = drive straight past the box (check it on the right every 5 cm)
 // 3 = the same diagonal back, so the robot is on the line again
 
@@ -19,41 +19,44 @@
 int N = 100;          // cm to drive, changed with the arrows
 float done = 0;       // cm already driven along the line
 
-// 1. Spin left slowly until the box leaves the sonar beam. Returns the angle.
+// 1. Turn left 5 deg at a time. When the distance suddenly jumps by more
+//    than 15 cm, the beam has gone past the box's corner. Returns the angle.
 int TurnPastBox()
 {
-  int a = 0;
-  long s0 = MotorRotationCount(LEFT);
-  OnFwdSync(BOTH, 20 * DIR, -100);                  // spin left
-  while (SensorUS(SONAR) < SAFE + 20 && a < 60)
-    a = abs(MotorRotationCount(LEFT) - s0) / TURN_FACTOR;
-  Off(BOTH);
-  a = abs(MotorRotationCount(LEFT) - s0) / TURN_FACTOR;
+  int a = 0, last = SensorUS(SONAR), d;
+  while (a < 50) {
+    TurnLeft(5); a += 5;
+    Wait(60);                                       // new sonar value every ~50 ms
+    d = SensorUS(SONAR);
+    if (d > last + 15) break;                       // jump = past the corner
+    last = d;
+  }
   TurnLeft(EXTRA);
   return a + EXTRA;
 }
 
-// 2. Look right: is something closer than the line? Then the box is still there.
-bool BoxOnRight(float side)
+// 2. Look right. Closer than 40 cm = the box is still there.
+bool BoxOnRight()
 {
   int d;
   TurnRight(90);
-  Wait(150);                                        // new sonar value every ~50 ms
+  Wait(150);
   d = SensorUS(SONAR);
   TurnLeft(90);
-  return d < side;
+  return d < 40;
 }
 
 void GoAround()
 {
-  int a = TurnPastBox();                            // 1. turn left
+  int a = TurnPastBox(), past = 0;                  // 1. turn left (max 65 deg)
   float diag = (SAFE + 8) * 100.0 / Cos(a);         //    diagonal up to the box's front
-  float side = diag * Sin(a) / 100;                 //    how far left of the line that is
+  NumOut(0, LCD_LINE5, a);                          //    show the angle (for checking)
   Move(diag);
   TurnRight(a);                                     // 2. straight again, beside the box
   done += SAFE + 8;
-  while (BoxOnRight(side)) { Move(STEP); done += STEP; }
-  Move(PASS); done += PASS;
+  while (BoxOnRight() && past < 60) { Move(STEP); past += STEP; }   // max 60 cm
+  Move(PASS);
+  done += past + PASS;
   TurnRight(a);                                     // 3. same diagonal back
   Move(diag);
   TurnLeft(a);
