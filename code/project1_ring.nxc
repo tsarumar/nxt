@@ -1,34 +1,58 @@
 // Project 1 - Clean the Ring
+// Ring is 77 cm across, so 38 cm from the middle to the border.
 // Robot starts in the middle. Repeat: find an object, push it over the
 // border, come back. A full spin with nothing found = clean -> show a map.
 
 #include "robot_config.h"
 
-#define RING_CM 50    // closer than this = inside the ring
-#define AIM     15    // half of the sonar beam (Report 2)
+#define RADIUS 38     // middle -> border (77 / 2)
+#define SEE_CM 30     // sonar sits ~8 cm in front of the middle: 38 - 8
+#define SLOW   20     // slow spin: a new sonar value only every ~50 ms (Report 2)
 
 int black;            // brightness of the black ring
 int angle = 0;        // where the robot faces (degrees)
 int objects[20];      // angle of each pushed object, for the map
 int count = 0;
+long s0;              // motor position when the spin started
 
-// Spin right until the sonar sees something inside the ring.
-// Returns the degrees turned (360 = nothing found).
+// How many degrees the robot has turned since the spin started.
+int Turned()
+{
+  return abs(MotorRotationCount(LEFT) - s0) / TURN_FACTOR;
+}
+
+// Two sonar readings 60 ms apart must both say "near" (or both "far").
+// One wrong echo is ignored.
+bool Twice(bool near)
+{
+  bool first = SensorUS(SONAR) < SEE_CM;
+  Wait(60);
+  return first == near && (SensorUS(SONAR) < SEE_CM) == near;
+}
+
+// Spin right and find an object. The sonar beam is ~40 deg wide (Report 2),
+// so the object is seen from one edge of the beam to the other.
+// Its real middle is halfway: turn back half of that.
+// Returns where the object is (degrees), or 360 = nothing found.
 int Search()
 {
-  long s0 = MotorRotationCount(LEFT);
-  int turned = 0;
-  OnFwdSync(BOTH, 30 * DIR, 100);              // spin on the spot
-  while (turned < 360 && SensorUS(SONAR) >= RING_CM)
-    turned = abs(MotorRotationCount(LEFT) - s0) / TURN_FACTOR;
+  int first, last;
+  s0 = MotorRotationCount(LEFT);
+  OnFwdSync(BOTH, SLOW * DIR, 100);            // spin on the spot
+  until(Twice(true) || Turned() >= 360);
+  if (Turned() >= 360) { Off(BOTH); return 360; }
+  first = Turned();                            // object enters the beam
+  until(Twice(false));
+  last = Turned();                             // object leaves the beam
   Off(BOTH);
-  return turned;
+  TurnLeft((last - first) / 2);                // face its middle
+  return (first + last) / 2;
 }
 
 task main()
 {
-  int turned, i, a;
-  long s0;
+  int where, i, a;
+  long p0;
 
   SetSensorLowspeed(SONAR);
   SetSensorColorRed(COLOR);                    // light mode: dark = low, bright = high
@@ -37,23 +61,22 @@ task main()
   black = Sensor(COLOR);                       // measure the black ring
 
   while (true) {
-    turned = Search();                         // 1. find
-    if (turned >= 360) break;                  //    nothing found = clean
-    TurnRight(AIM);
-    angle = (angle + turned + AIM) % 360;
+    where = Search();                          // 1. find
+    if (where >= 360) break;                   //    nothing found = clean
+    angle = (angle + where) % 360;
     objects[count] = angle;
     count++;
 
-    s0 = MotorRotationCount(LEFT);             // 2. push
-    Forward(60);
-    until(Sensor(COLOR) > black + 15 || Travel(s0) > CmToDeg(80));
+    p0 = MotorRotationCount(LEFT);             // 2. push
+    Forward(50);
+    until(Sensor(COLOR) > black + 15 || Travel(p0) > CmToDeg(RADIUS + 10));
     Off(BOTH);
     Move(5);                                   //    5 cm more: it falls out
 
-    RotateMotorEx(BOTH, 60, s0 - MotorRotationCount(LEFT), 0, true, true);  // 3. back
+    RotateMotorEx(BOTH, 50, p0 - MotorRotationCount(LEFT), 0, true, true);  // 3. back
   }
 
-  ClearScreen();                               // the map
+  ClearScreen();                               // 4. the map
   CircleOut(32, 32, 25);
   for (i = 0; i < count; i++) {
     a = objects[i];
