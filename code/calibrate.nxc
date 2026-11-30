@@ -1,4 +1,5 @@
 // Calibration - run this after port_check.
+// Drove ~100 cm and turned 2 full circles? -> WHEEL_D 5.6 and TURN_FACTOR 2.1.
 // 1) Robot drives 50 cm forward. Measure with a ruler.
 //    If it went e.g. 45 cm instead of 50:  WHEEL_D = WHEEL_D * 45 / 50
 // 2) Robot turns RIGHT 4 x 90 degrees (= one full circle).

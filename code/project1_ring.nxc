@@ -80,7 +80,7 @@ task main()
     Off(BOTH);
     Move(5);                                   //    5 cm more: it falls out
 
-    RotateMotorEx(BOTH, 50, p0 - MotorRotationCount(LEFT), 0, true, true);  // 3. back
+    Move(-DegToCm(Travel(p0)));                // 3. back the same cm
   }
 
   ClearScreen();                               // 4. the map
