@@ -1,7 +1,3 @@
-qa/
-tools/
-kit/code/compiler/
-__pycache__/
-*.log
-.DS_Store
+*.rxe
 Thumbs.db
+.DS_Store
