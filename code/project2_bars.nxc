@@ -1,21 +1,17 @@
 // Project 2 - SCANNER
 // Card: 10 cm long, bars ~0.5 cm wide, one bar every 1.5 cm.
-// The bars are smaller than the sensor's light spot, so it never reads
-// full black or full white. Instead we count the DIPS in brightness:
-//   light drops STEP below the brightest value  -> a bar starts (+1)
-//   light rises STEP above the darkest value    -> the bar ends
+// Drive slowly over the card. Light under LIMIT = on a bar (+1 bar).
 // At the end: bars + time on screen, added to Scaner.txt, sent by Bluetooth.
 
 #include "robot_config.h"
 
-#define STEP  3       // size of a dip. Too few bars -> 2, too many -> 4
-#define SPEED 15      // slow, so no bar is skipped
-#define END   3       // cm of white after a bar = end (2x the 1.5 cm spacing)
+#define LIMIT 35      // under this = on a bar. Set it from the live number (below)
+#define END   3       // cm of white after a bar = end of the card
 #define MAX   15      // never drive more than 15 cm (card is 10 cm)
 
 task main()
 {
-  int v, hi = 0, lo = 100, bars = 0;
+  int bars = 0;
   bool onBar = false;
   long t0, ms, s0, lastEnd = 0;
   byte fh;
@@ -23,22 +19,24 @@ task main()
   string txt;
 
   SetSensorColorRed(COLOR);                    // light mode: dark = low, bright = high
-  TextOut(0, LCD_LINE1, "START, ENTER");       // sensor on white, ~1 cm before bar 1
-  WaitEnter();
+
+  // Live number: slide the robot by hand over a bar, then a gap.
+  // LIMIT = halfway between the two numbers. Then put it before bar 1, ENTER.
+  while (!ButtonPressed(BTNCENTER, false)) {
+    ClearScreen();
+    TextOut(0, LCD_LINE1, "START, ENTER");
+    NumOut(0, LCD_LINE3, Sensor(COLOR));
+    Wait(100);
+  }
+  until(!ButtonPressed(BTNCENTER, false));
 
   t0 = CurrentTick();
   s0 = MotorRotationCount(LEFT);
-  Forward(SPEED);
+  Forward(15);                                 // slow, so no bar is skipped
   while (Travel(s0) < CmToDeg(MAX)) {
-    v = Sensor(COLOR);
-    if (!onBar) {
-      if (v > hi) hi = v;                                  // brightest so far
-      if (v < hi - STEP) { onBar = true; bars++; lo = v; } // dropped = bar starts
-    } else {
-      if (v < lo) lo = v;                                  // darkest of this bar
-      if (v > lo + STEP) { onBar = false; hi = v; lastEnd = Travel(s0); } // rose = bar ends
-    }
-    if (bars > 0 && !onBar && Travel(s0) - lastEnd > CmToDeg(END)) break; // white = end
+    if (!onBar && Sensor(COLOR) < LIMIT) { onBar = true; bars++; }                    // white -> bar
+    if (onBar && Sensor(COLOR) > LIMIT + 2) { onBar = false; lastEnd = Travel(s0); } // bar -> white
+    if (bars > 0 && !onBar && Travel(s0) - lastEnd > CmToDeg(END)) break;             // end of card
   }
   Off(BOTH);
   ms = CurrentTick() - t0;
