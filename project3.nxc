@@ -1,0 +1,133 @@
+// PROJECT 3 - OBSTACLE AVOIDANCE
+//
+// The robot drives N cm in a straight line (N: arrows at the start).
+// If a box is in front, it drives around it like this:
+//
+//           +---2---+
+//           |  BOX  |
+//           1       3
+//   start --+       +--> line, N cm
+//
+// 1. turn left, go until the box is not in front any more, turn right
+// 2. go forward until the box is behind us
+// 3. turn right, go back the same distance as in 1, turn left
+//    -> back on the line, keep going
+//
+// Ports: motors A (right wheel) and B (left wheel), sonar 4.
+// Our motors are mounted backwards, so OnRev = forward.
+
+#define SPEED  30     // motor power
+#define CM     20.5   // motor degrees for 1 cm   (wheel 5.6 cm: 360 / (3.14 * 5.6))
+#define TURN90 190    // motor degrees for a 90 degree turn (test once, see below)
+#define STOP   20     // box closer than 20 cm -> go around
+#define FAR    35     // sonar more than 35 cm -> nothing there
+
+int N = 100;          // cm to drive
+int driven = 0;       // cm already driven along the line
+
+// Drive forward 'cm' centimetres.
+void Forward(int cm)
+{
+  long begin = MotorRotationCount(OUT_A);
+  OnRevSync(OUT_AB, SPEED, 0);
+  until (abs(MotorRotationCount(OUT_A) - begin) >= cm * CM);
+  Off(OUT_AB);
+  Wait(200);
+}
+
+// Turn 90 degrees left on the spot: right wheel forward, left wheel back.
+void TurnLeft()
+{
+  long begin = MotorRotationCount(OUT_A);
+  OnRev(OUT_A, SPEED);
+  OnFwd(OUT_B, SPEED);
+  until (abs(MotorRotationCount(OUT_A) - begin) >= TURN90);
+  Off(OUT_AB);
+  Wait(200);
+}
+
+// Turn 90 degrees right on the spot: right wheel back, left wheel forward.
+void TurnRight()
+{
+  long begin = MotorRotationCount(OUT_A);
+  OnFwd(OUT_A, SPEED);
+  OnRev(OUT_B, SPEED);
+  until (abs(MotorRotationCount(OUT_A) - begin) >= TURN90);
+  Off(OUT_AB);
+  Wait(200);
+}
+
+// Turn right, measure with the sonar, turn back left.
+int LookRight()
+{
+  int d;
+  TurnRight();
+  Wait(200);
+  d = SensorUS(S4);
+  TurnLeft();
+  return d;
+}
+
+void GoAround()
+{
+  int side = 0;                 // how far we went left
+
+  // 1. go left until the box is not in front any more
+  TurnLeft();
+  do {
+    Forward(10);
+    side = side + 10;
+  } while (LookRight() < FAR);
+  Forward(15);                  // a bit more, so the robot's body fits
+  side = side + 15;
+  TurnRight();
+
+  // 2. go forward next to the box until it is behind us
+  Forward(30);                  // up to the box
+  driven = driven + 30;
+  while (LookRight() < FAR) {
+    Forward(10);
+    driven = driven + 10;
+  }
+  Forward(20);                  // a bit more, so the back + cables pass the box
+  driven = driven + 20;
+
+  // 3. go back to the line
+  TurnRight();
+  Forward(side);
+  TurnLeft();
+}
+
+task main()
+{
+  long begin;
+
+  SetSensorLowspeed(S4);
+
+  // choose N with the arrows, ENTER = start
+  while (!ButtonPressed(BTNCENTER, false)) {
+    if (ButtonPressed(BTNRIGHT, false)) N = N + 10;
+    if (ButtonPressed(BTNLEFT, false))  N = N - 10;
+    ClearScreen();
+    TextOut(0, LCD_LINE1, "N cm: arrows");
+    NumOut(0, LCD_LINE2, N);
+    TextOut(0, LCD_LINE3, "ENTER = go");
+    Wait(200);
+  }
+  Wait(1000);
+
+  // drive until N cm; stop early if a box is in front, then go around it
+  while (driven < N) {
+    begin = MotorRotationCount(OUT_A);
+    OnRevSync(OUT_AB, SPEED, 0);
+    until (SensorUS(S4) < STOP || driven + abs(MotorRotationCount(OUT_A) - begin) / CM >= N);
+    Off(OUT_AB);
+    driven = driven + abs(MotorRotationCount(OUT_A) - begin) / CM;
+    if (driven < N) GoAround();
+  }
+
+  ClearScreen();
+  TextOut(0, LCD_LINE1, "DONE");
+  PlayTone(880, 500);
+  Wait(3000);
+}

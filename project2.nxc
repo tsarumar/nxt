@@ -1,0 +1,110 @@
+// PROJECT 2 - SCANNER (count the bars)
+//
+// The robot drives slowly over one group of bars.
+// The colour sensor looks down with its red light:
+//   white paper = a lot of light comes back = BIG number
+//   black bar   = little light comes back   = SMALL number
+//
+// If the light suddenly DROPS by more than 15 -> a new bar -> count + 1.
+// When the light goes UP again -> back on white -> ready for the next bar.
+// No new bar for 1.5 seconds -> the group is finished -> stop.
+//
+// At the end: bars + time on the screen, saved in Scaner.txt,
+// and the number is sent by Bluetooth to robot 2 (it adds up the sum).
+//
+// Ports: motors A and B, colour sensor 3.
+
+task main()
+{
+  int light;          // light now
+  int prev_light;     // light 50 ms ago
+  int count = 0;      // bars counted
+  int on_black = 0;   // 1 = we are on a bar now, 0 = on white
+  long begin;         // time when we started
+  long last_bar;      // time of the last bar
+  long total;         // how long it took (ms)
+  byte file;
+  unsigned int size;
+  string line;
+
+  SetSensorColorRed(S3);
+  prev_light = SensorRaw(S3);
+  begin = CurrentTick();
+  last_bar = begin;
+
+  // drive until we found bars AND 1.5 s passed without a new one
+  while (count == 0 || CurrentTick() - last_bar < 1500)
+  {
+    OnRev(OUT_A, 16);                 // drive slowly forward
+    OnRev(OUT_B, 15);                 // (15 and 16, so it goes straight)
+
+    light = SensorRaw(S3);
+
+    if (prev_light - light > 15 && on_black == 0)   // light dropped = new bar
+    {
+      count = count + 1;
+      on_black = 1;
+      last_bar = CurrentTick();
+      Off(OUT_AB);                    // tiny stop, so it reads well
+      Wait(50);
+    }
+
+    if (light > prev_light)           // light goes up = back on white
+    {
+      on_black = 0;
+    }
+
+    TextOut(0, LCD_LINE1, "Light:");
+    NumOut(0, LCD_LINE2, light);
+    TextOut(0, LCD_LINE3, "Bars:");
+    NumOut(0, LCD_LINE4, count);
+
+    prev_light = light;
+    Wait(50);
+  }
+  Off(OUT_AB);
+  total = CurrentTick() - begin;
+
+  // 1. screen
+  ClearScreen();
+  TextOut(0, LCD_LINE1, "BARS:");
+  NumOut(50, LCD_LINE1, count);
+  TextOut(0, LCD_LINE2, "TIME ms:");
+  NumOut(50, LCD_LINE2, total);
+
+  // 2. file: add one line to Scaner.txt (make the file if it is not there)
+  if (OpenFileAppend("Scaner.txt", size, file) != LDR_SUCCESS)
+  {
+    CreateFile("Scaner.txt", 1024, file);
+  }
+  line = "bars: " + NumToStr(count) + "  time ms: " + NumToStr(total);
+  WriteLnString(file, line, size);
+  CloseFile(file);
+
+  // 3. Bluetooth: send the number to robot 2 (connection 1)
+  SendRemoteNumber(1, MAILBOX1, count);
+
+  PlayTone(880, 300);
+  until (ButtonPressed(BTNCENTER, false));
+}
+
+/* ROBOT 2 (receiver) - put this in a new file on the second robot.
+   Every number it gets is added to the sum.
+
+task main()
+{
+  long number;
+  long sum = 0;
+  while (true)
+  {
+    if (ReceiveRemoteNumber(MAILBOX1, true, number) == NO_ERR)
+    {
+      sum = sum + number;
+      ClearScreen();
+      TextOut(0, LCD_LINE1, "SUM:");
+      NumOut(0, LCD_LINE2, sum);
+    }
+    Wait(100);
+  }
+}
+*/
