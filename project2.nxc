@@ -1,8 +1,7 @@
 // project 2 - scanner
-// el robot bymshy bbot2 3ala el bars w el sensor bybos ta7t (red light)
-// abyad = rakam kbeer, eswed = rakam so8ayar
-// lw el light w2e3 fag2a aktar men 15 -> bar gdeed -> count + 1
-// lw mafeesh bar gdeed l modet 1.5 sec -> el group 5eles -> stop
+// el sensor bybos ta7t: abyad = rakam kbeer, eswed = rakam so8ayar
+// el light w2e3 fag2a (aktar men 15) = bar gdeed
+// mafeesh bar gdeed l modet 1.5 sec = el group 5eles
 
 task main()
 {
@@ -18,46 +17,36 @@ task main()
   last = t0;
 
   while (count == 0 || CurrentTick() - last < 1500) {
-    OnRev(OUT_A, 16);                       // bymshy bbot2 (16 w 15 3ashan ymshy straight)
+    OnRev(OUT_A, 16);                     // bymshy bbot2
     OnRev(OUT_B, 15);
     light = SensorRaw(S3);
-
-    if (prev - light > 15 && onBar == 0) {  // el light w2e3 = bar gdeed
+    if (prev - light > 15 && onBar == 0) {   // bar gdeed
       count++;
       onBar = 1;
       last = CurrentTick();
-      Off(OUT_AB);
-      Wait(50);
     }
-    if (light > prev) onBar = 0;            // el light 3ely tany = rg3na 3al abyad
-
-    NumOut(0, LCD_LINE1, count);
+    if (light > prev) onBar = 0;          // rg3na 3al abyad
     prev = light;
     Wait(50);
   }
   Off(OUT_AB);
-  ms = CurrentTick() - t0;                  // el wa2t elly a5adto
+  ms = CurrentTick() - t0;
 
-  // 1) el screen
-  ClearScreen();
-  TextOut(0, LCD_LINE1, "bars:");  NumOut(50, LCD_LINE1, count);
-  TextOut(0, LCD_LINE2, "ms:");    NumOut(50, LCD_LINE2, ms);
+  NumOut(0, LCD_LINE1, count);            // 1) el screen: bars w el wa2t
+  NumOut(0, LCD_LINE2, ms);
 
-  // 2) el file: bzawed satr f Scaner.txt (w law msh mawgod b3mlo)
-  if (OpenFileAppend("Scaner.txt", size, f) != LDR_SUCCESS)
+  if (OpenFileAppend("Scaner.txt", size, f) != LDR_SUCCESS)   // 2) Scaner.txt
     CreateFile("Scaner.txt", 1024, f);
-  txt = "bars " + NumToStr(count) + "  ms " + NumToStr(ms);
+  txt = NumToStr(count) + " bars, " + NumToStr(ms) + " ms";
   WriteLnString(f, txt, size);
   CloseFile(f);
 
-  // 3) bluetooth: b3at el rakam l robot 2
-  SendRemoteNumber(1, MAILBOX1, count);
+  SendRemoteNumber(1, MAILBOX1, count);   // 3) bluetooth l robot 2
 
   until (ButtonPressed(BTNCENTER, false));
 }
 
-/* robot 2 (el receiver) - 7oto f file gdeed 3al robot el tany
-   kol rakam yeegy bygam3o 3al sum
+/* robot 2 - bygam3 kol el arkam elly btegy
 
 task main()
 {
@@ -65,10 +54,8 @@ task main()
   while (true) {
     if (ReceiveRemoteNumber(MAILBOX1, true, n) == NO_ERR) {
       sum = sum + n;
-      ClearScreen();
       NumOut(0, LCD_LINE1, sum);
     }
-    Wait(100);
   }
 }
 */
